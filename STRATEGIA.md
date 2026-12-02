@@ -1,202 +1,121 @@
-# Strategia di Hedging – Brent Asian Collar
+# Strategia di Hedging e Backtesting
 
 ## 1. Obiettivo
 
-Il progetto sviluppa una strategia di copertura dinamica (*dynamic hedging*) di un portafoglio composto da opzioni Asian su Brent crude oil.
+L'obiettivo è coprire dinamicamente il rischio di un portafoglio composto da:
 
-La struttura iniziale è un **zero-cost collar**, costruito combinando:
+- Long Put Asian;
+- Short Call Asian.
 
-- Acquisto di una Put Asian;
-- Vendita di una Call Asian.
+Il portafoglio ha un nozionale di **1.000.000 di barili** ed è riferito ai futures Brent April 2021 (COJ21) e May 2021 (COK21).
 
-L'obiettivo è replicare e coprire nel tempo il rischio di mercato della struttura attraverso una combinazione di futures e opzioni vanilla sui contratti Brent.
+La copertura viene realizzata attraverso una combinazione di futures e opzioni vanilla sui due contratti.
 
-Il portafoglio ha un nozionale iniziale pari a **1.000.000 di barili**.
+## 2. Initial Hedge – `hedge_strategy.m`
 
-## 2. Struttura del Collar
+La funzione `hedge_strategy.m` determina le posizioni necessarie per coprire le esposizioni del portafoglio.
 
-Il payoff della struttura a scadenza è:
+Il processo si articola nelle seguenti fasi:
 
-\[
-\Pi_T =
-\max(K_{\mathrm{put}}-\bar{S},0)
--
-\max(\bar{S}-K_{\mathrm{call}},0)
-\]
+1. **Market data:** acquisizione dei dati di mercato e delle informazioni sulle opzioni disponibili.
+2. **Pricing:** valutazione della struttura Asian attraverso il modello Monte Carlo calibrato.
+3. **Greeks calculation:** calcolo delle principali sensitività del portafoglio, in particolare Delta e Vega.
+4. **Hedge construction:** determinazione delle quantità degli strumenti necessari per compensare le esposizioni.
+5. **Risk assessment:** calcolo del rischio residuo dopo l'applicazione della copertura.
 
-dove:
+La strategia considera sia futures sia opzioni vanilla, tenendo conto delle rispettive dimensioni contrattuali e delle condizioni di negoziazione.
 
-- \(\bar{S}\) è la media aritmetica dei prezzi osservati durante il periodo di fixing;
-- \(K_{\mathrm{put}}\) è lo strike della Put;
-- \(K_{\mathrm{call}}\) è lo strike della Call.
+Le quantità teoriche vengono confrontate con quelle effettivamente negoziabili, ottenute attraverso l'arrotondamento al numero intero di contratti.
 
-Lo strike della Call è fissato a:
+La funzione restituisce:
 
-\[
-K_{\mathrm{call}}=78
-\]
+- Posizioni di copertura;
+- Ordini teorici;
+- Greeks del portafoglio;
+- Diagnostica della copertura, inclusi rischio residuo e condizionamento del sistema.
 
-Lo strike della Put viene invece determinato imponendo che il valore iniziale delle due opzioni sia uguale:
+## 3. Dynamic Hedging – `hedging_backtest.m`
 
-\[
-V_{\mathrm{put}}(K_{\mathrm{put}})
-=
-V_{\mathrm{call}}(K_{\mathrm{call}})
-\]
+La funzione `hedging_backtest.m` estende la strategia iniziale all'intero periodo di osservazione, simulando la gestione dinamica della copertura.
 
-In questo modo il valore iniziale netto del collar è prossimo a zero.
+A ogni giornata di mercato vengono aggiornati:
 
-La soluzione numerica dello strike della Put viene successivamente convertita in uno strike intero, scegliendo tra floor e ceiling quello che minimizza il valore assoluto del costo residuo della struttura.
+- Prezzi dei futures e quotazioni delle opzioni;
+- Volatility smile;
+- Correlazione tra i futures;
+- Posizioni target e relative esposizioni di rischio.
 
-## 3. Modellizzazione del Basket Asian
+Le posizioni vengono effettivamente aggiornate soltanto nelle date previste dal calendario di ribilanciamento.
 
-Il sottostante della struttura è un basket composto da due contratti futures Brent:
+### Frequenze confrontate
 
-- COJ21 – April 2021;
-- COK21 – May 2021.
-
-Il periodo di fixing è febbraio 2021.
-
-Le date di fixing vengono suddivise tra i due contratti secondo la convenzione di roll adottata:
-
-- Il contratto April 2021 viene utilizzato fino al 24 febbraio 2021 incluso;
-- Il contratto May 2021 viene utilizzato per i fixing del 25 e 26 febbraio 2021.
-
-Il prezzo medio del basket è quindi costruito combinando le osservazioni dei due futures:
-
-\[
-\bar{S} =
-\frac{1}{N}
-\left(
-\sum_{i=1}^{N_{\mathrm{Apr}}}F_{\mathrm{Apr},i}
-+
-\sum_{j=1}^{N_{\mathrm{May}}}F_{\mathrm{May},j}
-\right)
-\]
-
-dove:
-
-\[
-N=N_{\mathrm{Apr}}+N_{\mathrm{May}}
-\]
-
-Nel caso considerato, il calendario comprende 20 date di fixing: 18 associate al contratto April e 2 al contratto May.
-
-## 4. Calibrazione del Modello
-
-La valutazione delle opzioni viene effettuata attraverso un modello Monte Carlo basato su dinamiche lognormali correlate dei due futures.
-
-Le volatilità vengono ricavate dalle superfici di mercato attraverso l'inversione della formula Black-76.
-
-Per ciascun contratto viene calibrata una curva di volatilità in funzione del log-moneyness:
-
-\[
-x=\log\left(\frac{K}{F}\right)
-\]
-
-La curva utilizzata nel modello è una funzione polinomiale di terzo grado.
-
-La dipendenza tra i due futures è rappresentata da una correlazione stimata mediante una finestra temporale expanding, aggiornata progressivamente con le osservazioni storiche disponibili.
-
-La simulazione Monte Carlo permette di stimare il valore delle opzioni Asian, per le quali il payoff dipende dalla media dei prezzi osservati durante il periodo di fixing.
-
-Per ridurre l'errore statistico della simulazione vengono utilizzate anche variabili antitetiche (*antithetic variates*).
-
-## 5. Strategia di Copertura
-
-La copertura viene costruita attraverso una combinazione di futures e opzioni vanilla sui contratti April e May.
-
-Il principio è quello di neutralizzare, per quanto possibile, le principali esposizioni del portafoglio rispetto ai fattori di rischio di mercato.
-
-In particolare, la strategia considera:
-
-- **Delta:** sensibilità del valore del portafoglio alle variazioni dei prezzi futures;
-- **Vega:** sensibilità del valore del portafoglio alle variazioni della volatilità implicita.
-
-Il calcolo delle posizioni di copertura tiene conto delle caratteristiche degli strumenti negoziabili, delle rispettive dimensioni contrattuali e delle condizioni di mercato.
-
-Le quantità teoriche vengono determinate dal modello; le quantità effettivamente negoziabili vengono successivamente arrotondate a numeri interi di contratti.
-
-La strategia è ricalcolata nel tempo utilizzando le nuove informazioni di mercato disponibili.
-
-## 6. Backtesting
-
-Il backtesting copre il periodo compreso tra il 6 gennaio 2020 e il 26 febbraio 2021.
-
-Vengono confrontate quattro frequenze di ribilanciamento:
+Vengono analizzate quattro politiche di ribilanciamento:
 
 | Strategia | Frequenza |
 |---|---:|
-| Daily | 1 giorno di trading |
-| 2-day | 2 giorni di trading |
-| 5-day | 5 giorni di trading |
-| 10-day | 10 giorni di trading |
+| Daily | 1 giorno |
+| 2-day | 2 giorni |
+| 5-day | 5 giorni |
+| 10-day | 10 giorni |
 
-Il backtest considera:
+Sono inoltre previsti ribilanciamenti obbligatori in corrispondenza di eventi operativi specifici:
 
-1. Aggiornamento giornaliero dei dati di mercato;
-2. Ricalibrazione delle volatilità e della correlazione;
-3. Ricalcolo delle esposizioni e delle posizioni target;
-4. Ribilanciamento secondo la frequenza prevista;
-5. Mark-to-market giornaliero delle posizioni;
-6. Applicazione dei costi di transazione;
-7. Accumulo degli interessi sul saldo di cassa.
+- 23 febbraio 2021: chiusura delle opzioni April;
+- 24 febbraio 2021: ultimo fixing assegnato al contratto April;
+- 26 febbraio 2021: liquidazione finale di tutte le posizioni.
 
-Sono inoltre gestiti gli eventi specifici legati alla chiusura del contratto April e alla liquidazione finale del portafoglio.
+## 4. Theoretical vs Executable Hedge
 
-### Copertura teorica e copertura eseguibile
+Il backtest produce due distinte configurazioni della strategia.
 
-Il backtest distingue due configurazioni:
+| Configurazione | Descrizione |
+|---|---|
+| **Theoretical Hedge** | Utilizza le quantità teoriche calcolate dal modello, senza vincoli di arrotondamento. |
+| **Executable Hedge** | Utilizza quantità intere di contratti, rappresentando le posizioni effettivamente implementabili. |
 
-- **Theoretical:** utilizza le quantità teoriche, senza vincoli di arrotondamento;
-- **Executable:** utilizza quantità intere di contratti, rappresentando una strategia effettivamente implementabile.
+Il confronto permette di misurare l'impatto dei vincoli di negoziazione sulla performance della copertura.
 
-Questa distinzione permette di valutare l'impatto dei vincoli operativi sulla performance della copertura.
+## 5. P&L Calculation
 
-## 7. Misure di Performance
+Il P&L viene calcolato giornalmente considerando le seguenti componenti:
 
-Le strategie vengono confrontate attraverso i seguenti indicatori:
+- **Structure P&L:** variazione giornaliera del valore della struttura Asian;
+- **Futures P&L:** mark-to-market delle posizioni futures;
+- **Options P&L:** mark-to-market delle posizioni in opzioni;
+- **Interest:** interessi maturati sul saldo di cassa;
+- **Transaction Costs:** costi sostenuti per l'apertura, la modifica e la chiusura delle posizioni.
+
+Il P&L giornaliero è determinato dalla somma delle componenti economiche, al netto dei costi di transazione.
+
+Il P&L cumulato rappresenta la performance complessiva della strategia durante il periodo di backtesting.
+
+## 6. Performance Analysis
+
+Le diverse frequenze di ribilanciamento vengono confrontate attraverso i seguenti indicatori:
 
 | Indicatore | Significato |
 |---|---|
-| Total P&L | Profitto o perdita cumulata della strategia |
-| Mean Squared Daily P&L (MSE) | Media dei quadrati dei P&L giornalieri, utilizzata come misura dell'errore di copertura |
-| Transaction Costs | Costi complessivi di negoziazione |
-| Turnover | Volume complessivo delle operazioni di ribilanciamento |
-| Mean Residual Risk | Rischio residuo medio della copertura |
+| **Total P&L** | Risultato economico cumulato |
+| **Mean Squared Daily P&L (MSE)** | Misura dell'errore di copertura giornaliero |
+| **Transaction Costs** | Costi complessivi di negoziazione |
+| **Turnover** | Volume complessivo delle operazioni |
+| **Mean Residual Risk** | Rischio residuo medio della copertura |
 
-L'MSE è particolarmente importante perché permette di valutare la dispersione dei P&L giornalieri rispetto all'obiettivo di copertura.
+L'analisi permette di valutare il trade-off tra efficacia della copertura e costi di implementazione.
 
-Il confronto tra le diverse frequenze consente di analizzare il trade-off tra:
+Una frequenza maggiore comporta generalmente un aggiornamento più frequente delle posizioni e un turnover più elevato. Una frequenza inferiore riduce l'attività di negoziazione, ma può lasciare il portafoglio maggiormente esposto alle variazioni di mercato tra due ribilanciamenti.
 
-- Maggiore frequenza di ribilanciamento e migliore controllo del rischio;
-- Minore frequenza di ribilanciamento e riduzione dei costi di transazione.
+## 7. Independent Validation
 
-## 8. Validazione
+I risultati del backtest sono verificati attraverso script di validazione indipendenti.
 
-I risultati del backtesting sono sottoposti a controlli indipendenti per verificare la correttezza delle principali componenti:
+I controlli riguardano:
 
-- Calendario dei fixing e allocazione dei contratti;
-- Mark-to-market dei futures;
-- Mark-to-market delle opzioni;
+- Correttezza del calendario di ribilanciamento;
+- Mark-to-market di futures e opzioni;
 - Calcolo dei costi di transazione;
-- Calcolo degli interessi sul saldo di cassa;
+- Calcolo degli interessi;
 - Riconciliazione del P&L giornaliero e cumulato;
-- Corretta applicazione del calendario di ribilanciamento;
 - Liquidazione finale delle posizioni.
 
-L'obiettivo è verificare che il risultato economico complessivo sia coerente con le singole componenti che lo determinano.
-
-## 9. Considerazioni Finali
-
-La strategia consente di analizzare come la frequenza di ribilanciamento influenzi l'efficacia della copertura dinamica di un'opzione Asian.
-
-Una frequenza elevata può migliorare il controllo delle esposizioni di mercato, ma comporta generalmente maggiori costi di negoziazione.
-
-Una frequenza più bassa riduce invece il turnover, ma lascia il portafoglio maggiormente esposto alle variazioni di mercato tra due successivi ribilanciamenti.
-
-La scelta della frequenza ottimale deve quindi considerare congiuntamente il P&L, l'MSE, i costi di transazione e il rischio residuo.
-
----
-
-*Nota metodologica: le opzioni sono trattate attraverso l'approssimazione europea Black-76 per l'estrazione delle volatilità implicite. Non viene applicata una correzione esplicita per il premio di esercizio anticipato delle opzioni americane.*
+L'obiettivo è verificare la coerenza dei risultati prodotti dalla strategia e dal motore di backtesting.
